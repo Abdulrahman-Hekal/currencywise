@@ -46,3 +46,16 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# CurrencyWise local data, exports, and secrets (PRD 12 & 15.1)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.csv
+exports/
+.env
+*.keystore
+*.jks
+key.properties

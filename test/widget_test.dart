@@ -1,30 +1,52 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:currencywise/app/app.dart';
+import 'package:currencywise/app/app_dependencies.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:currencywise/main.dart';
-
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets(
+    'launches into onboarding, completes setup to EGP, and navigates shell',
+    (tester) async {
+      final dependencies = await AppDependencies.create();
+      addTearDown(dependencies.dispose);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+      await tester.pumpWidget(CurrencyWiseApp(dependencies: dependencies));
+      await tester.pumpAndSettle();
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+      // Onboarding is shown on first launch with EGP default
+      expect(find.text('Welcome to CurrencyWise'), findsOneWidget);
+      expect(find.text('Get Started'), findsOneWidget);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
-  });
+      await tester.tap(find.text('Get Started'));
+      await tester.pumpAndSettle();
+
+      // Main shell displays 4 bottom destinations
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Transactions'), findsOneWidget);
+      expect(find.text('Insights'), findsOneWidget);
+      expect(find.text('Settings'), findsOneWidget);
+
+      // Switch to Insights tab and toggle between Budgets and Analytics
+      await tester.tap(find.text('Insights'));
+      await tester.pumpAndSettle();
+      expect(find.text('Budgets Management (Phase 8 — Member 8)'), findsOneWidget);
+
+      await tester.tap(find.text('Analytics'));
+      await tester.pumpAndSettle();
+      expect(find.text('Analytics & Charts (Phase 9 — Member 9)'), findsOneWidget);
+
+      // Switch to Settings tab and verify base currency status
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('EGP'), findsWidgets);
+
+      // Switch back to Home tab and open Add Expense via FAB
+      await tester.tap(find.text('Home'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add Expense').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Add / Edit Expense Form (Phase 5 — Member 5)'), findsOneWidget);
+    },
+  );
 }
