@@ -8,4 +8,6 @@ abstract final class AppSpacing {
 
   static const double cardRadius = 16;
   static const double sheetRadius = 20;
+  static const double inputRadius = 12;
+  static const double pillRadius = 999;
 }

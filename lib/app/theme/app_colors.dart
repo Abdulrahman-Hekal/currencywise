@@ -17,6 +17,14 @@ abstract final class AppColors {
   static const Color danger = Color(0xFFDC2626);
   static const Color lightBorder = Color(0xFFE2E8F0);
   static const Color darkBorder = Color(0xFF334155);
+  static const Color lightSubtleSurface = Color(0xFFF1F5F9);
+  static const Color darkSubtleSurface = Color(0xFF273549);
+  static const Color darkSecondaryText = Color(0xFF94A3B8);
+
+  /// Returns a soft background tint for badges and status banners.
+  static Color softTint(Color color, {bool isDark = false}) {
+    return color.withValues(alpha: isDark ? 0.18 : 0.10);
+  }
 
   /// Parses `#RRGGBB` or `#AARRGGBB` safely, falling back to [primary].
   static Color fromHex(String hex) {
