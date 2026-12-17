@@ -1,5 +1,20 @@
-import 'package:http/http.dart' as http;
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../data/remote/frankfurter_api_service.dart';
+import '../data/repositories/exchange_rate_repository_impl.dart';
+import '../shared/data/database/app_database.dart';
+import '../shared/data/datasources/budget_local_data_source.dart';
+import '../shared/data/datasources/category_local_data_source.dart';
+import '../shared/data/datasources/exchange_rate_cache_local_data_source.dart';
+import '../shared/data/datasources/transaction_local_data_source.dart';
+import '../shared/data/repositories/budget_repository_impl.dart';
+import '../shared/data/repositories/category_repository_impl.dart';
+import '../shared/data/repositories/preferences_repository_impl.dart';
+import '../shared/data/repositories/transaction_repository_impl.dart';
 import '../shared/repositories/budget_repository.dart';
 import '../shared/repositories/category_repository.dart';
 import '../shared/repositories/csv_export_service.dart';
@@ -11,9 +26,8 @@ import 'sync/data_refresh_bus.dart';
 
 /// Root dependency container exposed via `RepositoryProvider<AppDependencies>`.
 ///
-/// Member 1 maintains wiring here. During integration, concrete SQLite
-/// repositories (Member 3), Frankfurter API repository (Member 4), and CSV
-/// export service (Member 9) are plugged into [AppDependencies.create].
+/// Member 1 maintains wiring here. Concrete SQLite repositories (Member 3)
+/// and Frankfurter API repository (Member 4) are wired in [AppDependencies.create].
 class AppDependencies {
   AppDependencies({
     required this.httpClient,
@@ -35,11 +49,11 @@ class AppDependencies {
   final ExchangeRateRepository exchangeRateRepository;
   final CsvExportService csvExportService;
 
-  /// Creates the application dependency graph.
-  ///
-  /// Optional overrides simplify widget/integration testing and staged
-  /// integration as Phases 3, 4, and 9 land.
-  static Future<AppDependencies> create({
+  static bool get _isFlutterTest =>
+      !kIsWeb && Platform.environment['FLUTTER_TEST'] == 'true';
+
+  /// Creates an in-memory dependency graph suitable for unit/widget tests.
+  static AppDependencies inMemory({
     http.Client? httpClient,
     DataRefreshBus? refreshBus,
     PreferencesRepository? preferencesRepository,
@@ -48,7 +62,7 @@ class AppDependencies {
     BudgetRepository? budgetRepository,
     ExchangeRateRepository? exchangeRateRepository,
     CsvExportService? csvExportService,
-  }) async {
+  }) {
     return AppDependencies(
       httpClient: httpClient ?? http.Client(),
       refreshBus: refreshBus ?? DataRefreshBus(),
@@ -60,6 +74,73 @@ class AppDependencies {
       budgetRepository: budgetRepository ?? InMemoryBudgetRepository(),
       exchangeRateRepository:
           exchangeRateRepository ?? StubExchangeRateRepository(),
+      csvExportService: csvExportService ?? StubCsvExportService(),
+    );
+  }
+
+  /// Creates the production application dependency graph backed by SQLite,
+  /// `SharedPreferences`, and the Frankfurter v2 API.
+  ///
+  /// When running under `flutter test`, falls back to [inMemory] unless
+  /// explicit overrides are provided.
+  static Future<AppDependencies> create({
+    http.Client? httpClient,
+    DataRefreshBus? refreshBus,
+    PreferencesRepository? preferencesRepository,
+    CategoryRepository? categoryRepository,
+    TransactionRepository? transactionRepository,
+    BudgetRepository? budgetRepository,
+    ExchangeRateRepository? exchangeRateRepository,
+    CsvExportService? csvExportService,
+  }) async {
+    if (_isFlutterTest) {
+      return inMemory(
+        httpClient: httpClient,
+        refreshBus: refreshBus,
+        preferencesRepository: preferencesRepository,
+        categoryRepository: categoryRepository,
+        transactionRepository: transactionRepository,
+        budgetRepository: budgetRepository,
+        exchangeRateRepository: exchangeRateRepository,
+        csvExportService: csvExportService,
+      );
+    }
+
+    final client = httpClient ?? http.Client();
+    final bus = refreshBus ?? DataRefreshBus();
+    final sharedPrefs = await SharedPreferences.getInstance();
+    final appDatabase = AppDatabase.instance;
+
+    // Ensure SQLite database & seeded categories are initialized on startup.
+    await appDatabase.database;
+
+    final rateCacheDataSource = ExchangeRateCacheLocalDataSource(
+      appDatabase: appDatabase,
+    );
+    final apiService = FrankfurterApiService(client: client);
+
+    return AppDependencies(
+      httpClient: client,
+      refreshBus: bus,
+      preferencesRepository: preferencesRepository ??
+          PreferencesRepositoryImpl(preferences: sharedPrefs),
+      categoryRepository: categoryRepository ??
+          CategoryRepositoryImpl(
+            dataSource: CategoryLocalDataSource(appDatabase: appDatabase),
+          ),
+      transactionRepository: transactionRepository ??
+          TransactionRepositoryImpl(
+            dataSource: TransactionLocalDataSource(appDatabase: appDatabase),
+          ),
+      budgetRepository: budgetRepository ??
+          BudgetRepositoryImpl(
+            dataSource: BudgetLocalDataSource(appDatabase: appDatabase),
+          ),
+      exchangeRateRepository: exchangeRateRepository ??
+          ExchangeRateRepositoryImpl(
+            remoteDataSource: apiService,
+            cacheDataSource: rateCacheDataSource,
+          ),
       csvExportService: csvExportService ?? StubCsvExportService(),
     );
   }
