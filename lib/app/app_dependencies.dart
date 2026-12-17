@@ -52,6 +52,10 @@ class AppDependencies {
   static bool get _isFlutterTest =>
       !kIsWeb && Platform.environment['FLUTTER_TEST'] == 'true';
 
+  /// `sqflite` natively supports Android, iOS, and macOS only.
+  static bool get _supportsNativeSqflite =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS);
+
   /// Creates an in-memory dependency graph suitable for unit/widget tests.
   static AppDependencies inMemory({
     http.Client? httpClient,
@@ -109,6 +113,27 @@ class AppDependencies {
     final client = httpClient ?? http.Client();
     final bus = refreshBus ?? DataRefreshBus();
     final sharedPrefs = await SharedPreferences.getInstance();
+    final apiService = FrankfurterApiService(client: client);
+
+    if (!_supportsNativeSqflite) {
+      return AppDependencies(
+        httpClient: client,
+        refreshBus: bus,
+        preferencesRepository: preferencesRepository ??
+            PreferencesRepositoryImpl(preferences: sharedPrefs),
+        categoryRepository: categoryRepository ?? InMemoryCategoryRepository(),
+        transactionRepository:
+            transactionRepository ?? InMemoryTransactionRepository(),
+        budgetRepository: budgetRepository ?? InMemoryBudgetRepository(),
+        exchangeRateRepository: exchangeRateRepository ??
+            ExchangeRateRepositoryImpl(
+              remoteDataSource: apiService,
+              cacheDataSource: InMemoryExchangeRateCacheDataSource(),
+            ),
+        csvExportService: csvExportService ?? StubCsvExportService(),
+      );
+    }
+
     final appDatabase = AppDatabase.instance;
 
     // Ensure SQLite database & seeded categories are initialized on startup.
@@ -117,7 +142,6 @@ class AppDependencies {
     final rateCacheDataSource = ExchangeRateCacheLocalDataSource(
       appDatabase: appDatabase,
     );
-    final apiService = FrankfurterApiService(client: client);
 
     return AppDependencies(
       httpClient: client,

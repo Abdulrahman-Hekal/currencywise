@@ -12,6 +12,7 @@ import '../../shared/models/transaction_model.dart';
 import '../../shared/repositories/budget_repository.dart';
 import '../../shared/repositories/category_repository.dart';
 import '../../shared/repositories/csv_export_service.dart';
+import '../../shared/repositories/exchange_rate_cache_data_source.dart';
 import '../../shared/repositories/exchange_rate_repository.dart';
 import '../../shared/repositories/preferences_repository.dart';
 import '../../shared/repositories/transaction_repository.dart';
@@ -232,6 +233,83 @@ class InMemoryBudgetRepository implements BudgetRepository {
 
   @override
   Future<void> clearAllBudgets() async {
+    _store.clear();
+  }
+}
+
+class InMemoryExchangeRateCacheDataSource
+    implements ExchangeRateCacheDataSource {
+  final Map<String, ExchangeRateModel> _store = {};
+
+  String _key(String base, String quote, DateTime observationDate) {
+    return '${base.toUpperCase()}_${quote.toUpperCase()}_'
+        '${AppDateUtils.toIsoDateString(observationDate)}';
+  }
+
+  @override
+  Future<ExchangeRateModel?> getLatestCachedRate({
+    required String baseCode,
+    required String quoteCode,
+  }) async {
+    final base = baseCode.toUpperCase();
+    final quote = quoteCode.toUpperCase();
+    final matches = _store.values
+        .where((r) => r.fromCurrency == base && r.toCurrency == quote)
+        .toList()
+      ..sort((a, b) {
+        final dateCmp = b.observationDate.compareTo(a.observationDate);
+        return dateCmp != 0 ? dateCmp : b.fetchedAt.compareTo(a.fetchedAt);
+      });
+    return matches.isEmpty ? null : matches.first;
+  }
+
+  @override
+  Future<ExchangeRateModel?> getCachedRateOnOrBefore({
+    required String baseCode,
+    required String quoteCode,
+    required DateTime targetDate,
+    int maxLookbackDays = 7,
+  }) async {
+    final base = baseCode.toUpperCase();
+    final quote = quoteCode.toUpperCase();
+    final targetDay = DateTime(targetDate.year, targetDate.month, targetDate.day);
+    final earliestDay = targetDay.subtract(Duration(days: maxLookbackDays));
+    final matches = _store.values.where((r) {
+      if (r.fromCurrency != base || r.toCurrency != quote) return false;
+      final obs = DateTime(
+        r.observationDate.year,
+        r.observationDate.month,
+        r.observationDate.day,
+      );
+      return !obs.isAfter(targetDay) && !obs.isBefore(earliestDay);
+    }).toList()
+      ..sort((a, b) {
+        final dateCmp = b.observationDate.compareTo(a.observationDate);
+        return dateCmp != 0 ? dateCmp : b.fetchedAt.compareTo(a.fetchedAt);
+      });
+    return matches.isEmpty ? null : matches.first;
+  }
+
+  @override
+  Future<void> upsertRate(ExchangeRateModel rate) async {
+    _store[_key(rate.fromCurrency, rate.toCurrency, rate.observationDate)] =
+        rate;
+  }
+
+  @override
+  Future<DateTime?> getLastSuccessfulFetchTime() async {
+    if (_store.isEmpty) return null;
+    var latest = _store.values.first.fetchedAt;
+    for (final rate in _store.values) {
+      if (rate.fetchedAt.isAfter(latest)) {
+        latest = rate.fetchedAt;
+      }
+    }
+    return latest;
+  }
+
+  @override
+  Future<void> clearCache() async {
     _store.clear();
   }
 }
