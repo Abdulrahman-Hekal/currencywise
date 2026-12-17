@@ -8,10 +8,10 @@ class PreferencesRepositoryImpl implements PreferencesRepository {
 
   final SharedPreferences preferences;
 
-  static const String _onboardingKey = 'onboarding_completed';
-  static const String _baseCurrencyKey = 'base_currency_code';
-  static const String _themeKey = 'theme_mode';
-  static const String _localeKey = 'locale_code';
+  static const String _onboardingKey = AppConstants.prefOnboardingCompleted;
+  static const String _baseCurrencyKey = AppConstants.prefBaseCurrencyCode;
+  static const String _themeKey = AppConstants.prefThemeMode;
+  static const String _localeKey = AppConstants.prefLocaleCode;
 
   @override
   Future<AppSettingsModel> loadSettings() async {

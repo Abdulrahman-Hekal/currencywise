@@ -59,10 +59,12 @@ class TransactionLocalDataSource {
 
     // Determine sorting order.
     final orderBy = switch (filter?.sortOrder ?? TransactionSortOrder.newest) {
-      TransactionSortOrder.newest => 'occurred_on DESC',
-      TransactionSortOrder.oldest => 'occurred_on ASC',
-      TransactionSortOrder.highestAmount => 'amount_minor DESC',
-      TransactionSortOrder.lowestAmount => 'amount_minor ASC',
+      TransactionSortOrder.newest => 'occurred_on DESC, created_at DESC',
+      TransactionSortOrder.oldest => 'occurred_on ASC, created_at ASC',
+      TransactionSortOrder.highestAmount =>
+        'COALESCE(base_amount_minor, amount_minor) DESC, occurred_on DESC',
+      TransactionSortOrder.lowestAmount =>
+        'COALESCE(base_amount_minor, amount_minor) ASC, occurred_on DESC',
     };
 
     final result = await db.query(

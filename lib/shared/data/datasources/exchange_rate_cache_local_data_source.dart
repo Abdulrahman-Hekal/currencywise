@@ -21,7 +21,7 @@ class ExchangeRateCacheLocalDataSource implements ExchangeRateCacheDataSource {
       'exchange_rates',
       where: 'base_code = ? AND quote_code = ?',
       whereArgs: [baseCode.toUpperCase(), quoteCode.toUpperCase()],
-      orderBy: 'observation_date DESC',
+      orderBy: 'observation_date DESC, fetched_at DESC',
       limit: 1,
     );
 
@@ -67,7 +67,7 @@ class ExchangeRateCacheLocalDataSource implements ExchangeRateCacheDataSource {
         targetDateString,
         earliestDateString,
       ],
-      orderBy: 'observation_date DESC',
+      orderBy: 'observation_date DESC, fetched_at DESC',
       limit: 1,
     );
 
