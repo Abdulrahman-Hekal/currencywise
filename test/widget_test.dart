@@ -46,7 +46,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add Expense').last);
       await tester.pumpAndSettle();
-      expect(find.text('Add / Edit Expense Form (Phase 5 — Member 5)'), findsOneWidget);
+      expect(find.text('Add Expense'), findsWidgets);
+      expect(find.text('Title'), findsOneWidget);
     },
   );
 }
