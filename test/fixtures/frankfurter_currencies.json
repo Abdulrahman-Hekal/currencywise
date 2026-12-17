@@ -1,0 +1,92 @@
+[
+  {
+    "iso_code": "AAVE",
+    "iso_numeric": null,
+    "name": "Aave",
+    "symbol": "AAVE",
+    "type": "crypto",
+    "start_date": "2020-10-10",
+    "end_date": "2026-12-16"
+  },
+  {
+    "iso_code": "AED",
+    "iso_numeric": "784",
+    "name": "United Arab Emirates Dirham",
+    "symbol": "د.إ",
+    "type": "currency",
+    "start_date": "1992-03-25",
+    "end_date": "2026-12-17"
+  },
+  {
+    "iso_code": "EGP",
+    "iso_numeric": "818",
+    "name": "Egyptian Pound",
+    "symbol": "ج.م",
+    "type": "currency",
+    "start_date": "1994-03-24",
+    "end_date": "2026-12-17"
+  },
+  {
+    "iso_code": "EUR",
+    "iso_numeric": "978",
+    "name": "Euro",
+    "symbol": "€",
+    "type": "currency",
+    "start_date": "1999-01-01",
+    "end_date": "2026-12-17"
+  },
+  {
+    "iso_code": "GBP",
+    "iso_numeric": "826",
+    "name": "British Pound",
+    "symbol": "£",
+    "type": "currency",
+    "start_date": "1949-12-21",
+    "end_date": "2026-12-17"
+  },
+  {
+    "iso_code": "JPY",
+    "iso_numeric": "392",
+    "name": "Japanese Yen",
+    "symbol": "¥",
+    "type": "currency",
+    "start_date": "1969-12-01",
+    "end_date": "2026-12-17"
+  },
+  {
+    "iso_code": "KWD",
+    "iso_numeric": "414",
+    "name": "Kuwaiti Dinar",
+    "symbol": "د.ك",
+    "type": "currency",
+    "start_date": "1991-09-23",
+    "end_date": "2026-12-17"
+  },
+  {
+    "iso_code": "SAR",
+    "iso_numeric": "682",
+    "name": "Saudi Riyal",
+    "symbol": "ر.س",
+    "type": "currency",
+    "start_date": "1986-06-01",
+    "end_date": "2026-12-17"
+  },
+  {
+    "iso_code": "USD",
+    "iso_numeric": "840",
+    "name": "United States Dollar",
+    "symbol": "$",
+    "type": "currency",
+    "start_date": "1948-06-21",
+    "end_date": "2026-12-17"
+  },
+  {
+    "iso_code": "XAU",
+    "iso_numeric": "959",
+    "name": "Gold (Troy Ounce)",
+    "symbol": "oz t",
+    "type": "metal",
+    "start_date": "1991-02-19",
+    "end_date": "2026-12-17"
+  }
+]
