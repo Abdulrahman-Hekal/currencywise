@@ -18,6 +18,7 @@ class MainShellScreen extends StatefulWidget {
 }
 
 class _MainShellScreenState extends State<MainShellScreen> {
+  static const int _homeIndex = 0;
   static const int _transactionsIndex = 1;
   static const int _insightsIndex = 2;
   static const int _settingsIndex = 3;
@@ -60,13 +61,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
           const SettingsScreen(),
         ],
       ),
-      floatingActionButton: _selectedIndex == _settingsIndex
-          ? null
-          : FloatingActionButton.extended(
+      floatingActionButton: _selectedIndex == _homeIndex
+          ? FloatingActionButton.extended(
+              heroTag: 'main_shell_add_expense_fab',
               onPressed: () => AppNavigator.toAddExpense(context),
               icon: const Icon(Icons.add),
               label: const Text('Add Expense'),
-            ),
+            )
+          : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: _selectTab,

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/remote/frankfurter_api_service.dart';
 import '../data/repositories/exchange_rate_repository_impl.dart';
+import '../data/services/csv_export_service_impl.dart';
 import '../shared/data/database/app_database.dart';
 import '../shared/data/datasources/budget_local_data_source.dart';
 import '../shared/data/datasources/category_local_data_source.dart';
@@ -21,6 +22,7 @@ import '../shared/repositories/csv_export_service.dart';
 import '../shared/repositories/exchange_rate_repository.dart';
 import '../shared/repositories/preferences_repository.dart';
 import '../shared/repositories/transaction_repository.dart';
+import 'demo/demo_data_seeder.dart';
 import 'placeholders/in_memory_repositories.dart';
 import 'sync/data_refresh_bus.dart';
 
@@ -82,6 +84,11 @@ class AppDependencies {
     );
   }
 
+  static const bool _demoSeedEnabled =
+      bool.fromEnvironment('DEMO_SEED', defaultValue: false);
+  static const bool _demoShowOnboarding =
+      bool.fromEnvironment('DEMO_SHOW_ONBOARDING', defaultValue: false);
+
   /// Creates the production application dependency graph backed by SQLite,
   /// `SharedPreferences`, and the Frankfurter v2 API.
   ///
@@ -116,19 +123,33 @@ class AppDependencies {
     final apiService = FrankfurterApiService(client: client);
 
     if (!_supportsNativeSqflite) {
+      final prefsRepo = preferencesRepository ??
+          PreferencesRepositoryImpl(preferences: sharedPrefs);
+      final txRepo = transactionRepository ?? InMemoryTransactionRepository();
+      final budgetRepo = budgetRepository ?? InMemoryBudgetRepository();
+      final rateCache = InMemoryExchangeRateCacheDataSource();
+
+      if (_demoSeedEnabled) {
+        await DemoDataSeeder.seedIfEmpty(
+          transactionRepository: txRepo,
+          budgetRepository: budgetRepo,
+          preferencesRepository: prefsRepo,
+          rateCacheDataSource: rateCache,
+          showOnboarding: _demoShowOnboarding,
+        );
+      }
+
       return AppDependencies(
         httpClient: client,
         refreshBus: bus,
-        preferencesRepository: preferencesRepository ??
-            PreferencesRepositoryImpl(preferences: sharedPrefs),
+        preferencesRepository: prefsRepo,
         categoryRepository: categoryRepository ?? InMemoryCategoryRepository(),
-        transactionRepository:
-            transactionRepository ?? InMemoryTransactionRepository(),
-        budgetRepository: budgetRepository ?? InMemoryBudgetRepository(),
+        transactionRepository: txRepo,
+        budgetRepository: budgetRepo,
         exchangeRateRepository: exchangeRateRepository ??
             ExchangeRateRepositoryImpl(
               remoteDataSource: apiService,
-              cacheDataSource: InMemoryExchangeRateCacheDataSource(),
+              cacheDataSource: rateCache,
             ),
         csvExportService: csvExportService ?? StubCsvExportService(),
       );
@@ -143,29 +164,43 @@ class AppDependencies {
       appDatabase: appDatabase,
     );
 
+    final prefsRepo = preferencesRepository ??
+        PreferencesRepositoryImpl(preferences: sharedPrefs);
+    final txRepo = transactionRepository ??
+        TransactionRepositoryImpl(
+          dataSource: TransactionLocalDataSource(appDatabase: appDatabase),
+        );
+    final budgetRepo = budgetRepository ??
+        BudgetRepositoryImpl(
+          dataSource: BudgetLocalDataSource(appDatabase: appDatabase),
+        );
+
+    if (_demoSeedEnabled) {
+      await DemoDataSeeder.seedIfEmpty(
+        transactionRepository: txRepo,
+        budgetRepository: budgetRepo,
+        preferencesRepository: prefsRepo,
+        rateCacheDataSource: rateCacheDataSource,
+        showOnboarding: _demoShowOnboarding,
+      );
+    }
+
     return AppDependencies(
       httpClient: client,
       refreshBus: bus,
-      preferencesRepository: preferencesRepository ??
-          PreferencesRepositoryImpl(preferences: sharedPrefs),
+      preferencesRepository: prefsRepo,
       categoryRepository: categoryRepository ??
           CategoryRepositoryImpl(
             dataSource: CategoryLocalDataSource(appDatabase: appDatabase),
           ),
-      transactionRepository: transactionRepository ??
-          TransactionRepositoryImpl(
-            dataSource: TransactionLocalDataSource(appDatabase: appDatabase),
-          ),
-      budgetRepository: budgetRepository ??
-          BudgetRepositoryImpl(
-            dataSource: BudgetLocalDataSource(appDatabase: appDatabase),
-          ),
+      transactionRepository: txRepo,
+      budgetRepository: budgetRepo,
       exchangeRateRepository: exchangeRateRepository ??
           ExchangeRateRepositoryImpl(
             remoteDataSource: apiService,
             cacheDataSource: rateCacheDataSource,
           ),
-      csvExportService: csvExportService ?? StubCsvExportService(),
+      csvExportService: csvExportService ?? CsvExportServiceImpl(),
     );
   }
 

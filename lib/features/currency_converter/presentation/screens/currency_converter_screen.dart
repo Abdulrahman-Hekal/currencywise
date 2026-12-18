@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/app_dependencies.dart';
+import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/utils/date_utils.dart';
 import '../../../../core/utils/money_utils.dart';
 import '../../../../shared/models/exchange_rate_model.dart';
 import '../../../../shared/widgets/searchable_currency_sheet.dart';
@@ -16,11 +20,12 @@ class CurrencyConverterScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final deps = context.read<AppDependencies>();
     return BlocProvider<CurrencyConverterCubit>(
-      create: (context) => CurrencyConverterCubit(
-        exchangeRateRepository: context
-            .read<AppDependencies>()
-            .exchangeRateRepository,
+      create: (_) => CurrencyConverterCubit(
+        exchangeRateRepository: deps.exchangeRateRepository,
+        preferencesRepository: deps.preferencesRepository,
+        refreshBus: deps.refreshBus,
       ),
       child: const _CurrencyConverterView(),
     );
@@ -47,10 +52,8 @@ class _CurrencyConverterViewState extends State<_CurrencyConverterView> {
 
   void _convert(CurrencyConverterCubit cubit) {
     FocusScope.of(context).unfocus();
-    cubit.updateAmount(_amountController.text.trim());
-
-    if (cubit.state is! CurrencyConverterError) {
-      cubit.convert();
+    if (cubit.updateAmount(_amountController.text.trim())) {
+      unawaited(cubit.convert());
     }
   }
 
@@ -58,6 +61,7 @@ class _CurrencyConverterViewState extends State<_CurrencyConverterView> {
     CurrencyConverterCubit cubit, {
     required bool isFrom,
   }) async {
+    cubit.setAmountText(_amountController.text.trim());
     final selected = await SearchableCurrencySheet.show(
       context,
       currencies: cubit.currencies,
@@ -69,7 +73,6 @@ class _CurrencyConverterViewState extends State<_CurrencyConverterView> {
 
     if (isFrom) {
       cubit.selectFromCurrency(selected);
-      _amountController.text = cubit.amount.toString();
     } else {
       cubit.selectToCurrency(selected);
     }
@@ -80,7 +83,21 @@ class _CurrencyConverterViewState extends State<_CurrencyConverterView> {
     final cubit = context.read<CurrencyConverterCubit>();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Currency Converter')),
+      appBar: AppBar(
+        title: const Text('Currency Converter'),
+        actions: [
+          BlocBuilder<CurrencyConverterCubit, CurrencyConverterState>(
+            builder: (context, state) {
+              final isLoading = state is CurrencyConverterLoading;
+              return IconButton(
+                tooltip: 'Refresh rate',
+                onPressed: isLoading ? null : () => _convert(cubit),
+                icon: const Icon(Icons.refresh_rounded),
+              );
+            },
+          ),
+        ],
+      ),
       body: SafeArea(
         child: BlocBuilder<CurrencyConverterCubit, CurrencyConverterState>(
           builder: (context, state) {
@@ -102,16 +119,15 @@ class _CurrencyConverterViewState extends State<_CurrencyConverterView> {
                     labelText: 'Amount',
                     hintText: 'Enter amount',
                   ),
+                  onChanged: cubit.setAmountText,
                   onSubmitted: (_) => _convert(cubit),
                 ),
                 const SizedBox(height: AppSpacing.md),
-
                 _CurrencyTile(
                   label: 'From',
                   currency: cubit.fromCurrency,
                   onTap: () => _pickCurrency(cubit, isFrom: true),
                 ),
-
                 Center(
                   child: IconButton(
                     tooltip: 'Swap currencies',
@@ -119,31 +135,24 @@ class _CurrencyConverterViewState extends State<_CurrencyConverterView> {
                     onPressed: isLoading
                         ? null
                         : () {
+                            cubit.setAmountText(_amountController.text.trim());
                             cubit.swapCurrencies();
-                            _amountController.text = cubit.amount.toString();
                           },
                   ),
                 ),
-
                 _CurrencyTile(
                   label: 'To',
                   currency: cubit.toCurrency,
                   onTap: () => _pickCurrency(cubit, isFrom: false),
                 ),
-
                 const SizedBox(height: AppSpacing.md),
-
                 FilledButton(
                   onPressed: isLoading ? null : () => _convert(cubit),
                   child: const Text('Convert'),
                 ),
-
                 const SizedBox(height: AppSpacing.md),
-
                 _ResultCard(state: state),
-
                 const SizedBox(height: AppSpacing.md),
-
                 Text(
                   AppConstants.exchangeRateDisclaimer,
                   textAlign: TextAlign.center,
@@ -187,94 +196,131 @@ class _ResultCard extends StatelessWidget {
 
   final CurrencyConverterState state;
 
-  String _sourceLabel(RateSource source) {
+  (String label, Color color, IconData icon) _badgeForSource(
+    RateSource source,
+    ThemeData theme,
+  ) {
     return switch (source) {
-      RateSource.identity => 'Same currency, no conversion needed',
-      RateSource.liveApi => 'Live rate',
-      RateSource.cacheFresh => 'Saved rate (offline copy)',
-      RateSource.cacheStale => 'Saved rate (offline copy, may be out of date)',
+      RateSource.identity => (
+          'Same currency (1:1)',
+          AppColors.success,
+          Icons.check_circle_outline_rounded,
+        ),
+      RateSource.liveApi => (
+          'Live reference rate (${AppConstants.frankfurterProviderName})',
+          AppColors.success,
+          Icons.cloud_done_outlined,
+        ),
+      RateSource.cacheFresh => (
+          'Cached rate (offline copy)',
+          theme.colorScheme.primary,
+          Icons.offline_pin_outlined,
+        ),
+      RateSource.cacheStale => (
+          'Cached rate (offline • may be outdated)',
+          AppColors.warning,
+          Icons.cloud_off_rounded,
+        ),
     };
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: switch (state) {
           CurrencyConverterInitial() => Text(
-            'Enter an amount and tap Convert.',
-            style: theme.textTheme.bodyMedium,
-          ),
-
-          CurrencyConverterLoading() => const Center(
-            child: Padding(
-              padding: EdgeInsets.all(AppSpacing.md),
-              child: CircularProgressIndicator(),
+              'Enter an amount and tap Convert.',
+              style: theme.textTheme.bodyMedium,
             ),
-          ),
-
+          CurrencyConverterLoading() => const Center(
+              child: Padding(
+                padding: EdgeInsets.all(AppSpacing.md),
+                child: CircularProgressIndicator(),
+              ),
+            ),
           CurrencyConverterError(:final message) => Row(
-            children: [
-              Icon(Icons.error_outline_rounded, color: theme.colorScheme.error),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  message,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.error,
+              children: [
+                Icon(Icons.error_outline_rounded,
+                    color: theme.colorScheme.error),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-
-          CurrencyConverterSuccess s => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '${MoneyUtils.formatDecimal(s.amount, currencyCode: s.fromCurrency.code, includeCurrencyCode: false)} ${s.fromCurrency.code} =',
-                style: theme.textTheme.bodyMedium,
-              ),
-
-              const SizedBox(height: AppSpacing.xs),
-
-              Text(
-                MoneyUtils.formatDecimal(
-                  s.convertedAmount,
-                  currencyCode: s.toCurrency.code,
-                ),
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-
-              const SizedBox(height: AppSpacing.sm),
-
-              Text(
-                '1 ${s.fromCurrency.code} = '
-                '${MoneyUtils.formatDecimal(s.exchangeRate, currencyCode: s.toCurrency.code, includeCurrencyCode: false, fractionDigits: 4)} ${s.toCurrency.code}',
-                style: theme.textTheme.bodySmall,
-              ),
-
-              const SizedBox(height: AppSpacing.xs),
-
-              Text(_sourceLabel(s.source), style: theme.textTheme.bodySmall),
-
-              if (s.observationDate != null) ...[
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Rate date: '
-                  '${s.observationDate!.year}-'
-                  '${s.observationDate!.month.toString().padLeft(2, '0')}-'
-                  '${s.observationDate!.day.toString().padLeft(2, '0')}',
-                  style: theme.textTheme.bodySmall,
-                ),
               ],
-            ],
-          ),
+            ),
+          CurrencyConverterSuccess s => () {
+              final (badgeLabel, badgeColor, badgeIcon) =
+                  _badgeForSource(s.source, theme);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${MoneyUtils.formatDecimal(s.amount, currencyCode: s.fromCurrency.code, includeCurrencyCode: false)} ${s.fromCurrency.code} =',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    MoneyUtils.formatDecimal(
+                      s.convertedAmount,
+                      currencyCode: s.toCurrency.code,
+                    ),
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    '1 ${s.fromCurrency.code} = '
+                    '${MoneyUtils.formatDecimal(s.exchangeRate, currencyCode: s.toCurrency.code, includeCurrencyCode: false, fractionDigits: 4)} ${s.toCurrency.code}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.softTint(badgeColor, isDark: isDark),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(badgeIcon, size: 16, color: badgeColor),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            badgeLabel,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: badgeColor,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (s.observationDate != null) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Rate date: ${AppDateUtils.toIsoDateString(s.observationDate!)}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ],
+              );
+            }(),
         },
       ),
     );

@@ -1,20 +1,29 @@
+import 'dart:async';
+
 import 'package:decimal/decimal.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../app/sync/data_refresh_bus.dart';
 import '../../../../core/constants/currency_metadata.dart';
 import '../../../../core/errors/app_failure.dart';
 import '../../../../core/utils/money_utils.dart';
 import '../../../../shared/models/exchange_rate_model.dart';
 import '../../../../shared/repositories/exchange_rate_repository.dart';
+import '../../../../shared/repositories/preferences_repository.dart';
 import 'currency_converter_state.dart';
 
 class CurrencyConverterCubit extends Cubit<CurrencyConverterState> {
-  CurrencyConverterCubit({required this._exchangeRateRepository})
-    : super(const CurrencyConverterInitial()) {
-    _loadCurrencies();
+  CurrencyConverterCubit({
+    required this._exchangeRateRepository,
+    this._preferencesRepository,
+    this._refreshBus,
+  }) : super(const CurrencyConverterInitial()) {
+    unawaited(_initialize());
   }
 
   final ExchangeRateRepository _exchangeRateRepository;
+  final PreferencesRepository? _preferencesRepository;
+  final DataRefreshBus? _refreshBus;
 
   List<CurrencyInfoModel> _currencies = [];
 
@@ -33,6 +42,7 @@ class CurrencyConverterCubit extends Cubit<CurrencyConverterState> {
   );
 
   Decimal _amount = Decimal.parse('1');
+  String _rawAmountInput = '1';
 
   List<CurrencyInfoModel> get currencies => _currencies;
 
@@ -42,23 +52,48 @@ class CurrencyConverterCubit extends Cubit<CurrencyConverterState> {
 
   Decimal get amount => _amount;
 
-  Future<void> _loadCurrencies() async {
+  Future<void> _initialize() async {
     try {
-      _currencies = await _exchangeRateRepository.getSupportedCurrencies();
-
-      if (_currencies.isEmpty) {
-        _loadFallbackCurrencies();
-      }
-
-      emit(const CurrencyConverterInitial());
+      final loaded = await _exchangeRateRepository.getSupportedCurrencies();
+      _currencies = loaded.isEmpty ? _buildFallbackCurrencies() : loaded;
     } catch (_) {
-      _loadFallbackCurrencies();
+      _currencies = _buildFallbackCurrencies();
+    }
+
+    final prefs = _preferencesRepository;
+    if (prefs != null) {
+      try {
+        final baseCode = (await prefs.getBaseCurrencyCode()).trim().toUpperCase();
+        final matchedBase = _findCurrency(baseCode);
+        if (matchedBase != null) {
+          _toCurrency = matchedBase;
+          if (_fromCurrency.code == _toCurrency.code) {
+            _fromCurrency =
+                _findCurrency(baseCode == 'USD' ? 'EUR' : 'USD') ??
+                _currencies.first;
+          }
+        }
+      } catch (_) {
+        // Keep default USD -> EGP if preferences fail to load.
+      }
+    }
+
+    if (!isClosed) {
       emit(const CurrencyConverterInitial());
     }
   }
 
-  void _loadFallbackCurrencies() {
-    _currencies = CurrencyMetadataRegistry.fallbackCurrencies
+  CurrencyInfoModel? _findCurrency(String code) {
+    for (final currency in _currencies) {
+      if (currency.code.toUpperCase() == code.toUpperCase()) {
+        return currency;
+      }
+    }
+    return null;
+  }
+
+  List<CurrencyInfoModel> _buildFallbackCurrencies() {
+    return CurrencyMetadataRegistry.fallbackCurrencies
         .map(
           (currency) => CurrencyInfoModel(
             code: currency.code,
@@ -67,10 +102,17 @@ class CurrencyConverterCubit extends Cubit<CurrencyConverterState> {
             fractionDigits: currency.fractionDigits,
           ),
         )
-        .toList();
+        .toList(growable: false);
   }
 
-  void updateAmount(String value) {
+  /// Syncs typed text input without discarding valid partial numbers until
+  /// validated on conversion or currency change.
+  void setAmountText(String value) {
+    _rawAmountInput = value;
+  }
+
+  bool updateAmount(String value) {
+    _rawAmountInput = value;
     final minorUnits = MoneyUtils.parsePositiveAmountToMinorUnits(
       value,
       fractionDigits: _fromCurrency.fractionDigits,
@@ -79,10 +121,10 @@ class CurrencyConverterCubit extends Cubit<CurrencyConverterState> {
     if (minorUnits == null) {
       emit(
         const CurrencyConverterError(
-          'Please enter a valid amount with the correct decimal precision.',
+          'Please enter a valid positive amount with the correct decimal precision.',
         ),
       );
-      return;
+      return false;
     }
 
     _amount = MoneyUtils.minorUnitsToDecimal(
@@ -91,33 +133,23 @@ class CurrencyConverterCubit extends Cubit<CurrencyConverterState> {
     );
 
     emit(const CurrencyConverterInitial());
+    return true;
   }
 
   void selectFromCurrency(CurrencyInfoModel currency) {
     _fromCurrency = currency;
-
-    final isValid =
-        MoneyUtils.parsePositiveAmountToMinorUnits(
-          _amount.toString(),
-          fractionDigits: _fromCurrency.fractionDigits,
-        ) !=
-        null;
-
-    if (!isValid) {
-      emit(
-        const CurrencyConverterError(
-          'The amount has too many decimal places for the selected currency.',
-        ),
-      );
+    if (!updateAmount(_rawAmountInput)) {
       return;
     }
-
-    convert();
+    unawaited(convert());
   }
 
   void selectToCurrency(CurrencyInfoModel currency) {
     _toCurrency = currency;
-    convert();
+    if (!updateAmount(_rawAmountInput)) {
+      return;
+    }
+    unawaited(convert());
   }
 
   void swapCurrencies() {
@@ -125,38 +157,32 @@ class CurrencyConverterCubit extends Cubit<CurrencyConverterState> {
     _fromCurrency = _toCurrency;
     _toCurrency = previousCurrency;
 
-    final isValid =
-        MoneyUtils.parsePositiveAmountToMinorUnits(
-          _amount.toString(),
-          fractionDigits: _fromCurrency.fractionDigits,
-        ) !=
-        null;
-
-    if (!isValid) {
-      emit(
-        const CurrencyConverterError(
-          'The amount has too many decimal places for the selected currency.',
-        ),
-      );
+    if (!updateAmount(_rawAmountInput)) {
       return;
     }
 
-    convert();
+    unawaited(convert());
   }
 
+  Future<void> refreshRate() => convert();
+
   Future<void> convert() async {
-    if (MoneyUtils.parsePositiveAmountToMinorUnits(
-          _amount.toString(),
-          fractionDigits: _fromCurrency.fractionDigits,
-        ) ==
-        null) {
+    final minorUnits = MoneyUtils.parsePositiveAmountToMinorUnits(
+      _rawAmountInput,
+      fractionDigits: _fromCurrency.fractionDigits,
+    );
+    if (minorUnits == null) {
       emit(
         const CurrencyConverterError(
-          'Please enter a valid amount for the selected currency.',
+          'Please enter a valid positive amount for the selected currency.',
         ),
       );
       return;
     }
+    _amount = MoneyUtils.minorUnitsToDecimal(
+      minorUnits,
+      fractionDigits: _fromCurrency.fractionDigits,
+    );
 
     if (_fromCurrency.code == _toCurrency.code) {
       emit(
@@ -181,6 +207,8 @@ class CurrencyConverterCubit extends Cubit<CurrencyConverterState> {
         toCurrency: _toCurrency.code,
       );
 
+      if (isClosed) return;
+
       if (result is RateLookupSuccess) {
         final rate = Decimal.tryParse(result.exchangeRate.rate);
 
@@ -199,6 +227,10 @@ class CurrencyConverterCubit extends Cubit<CurrencyConverterState> {
           targetFractionDigits: _toCurrency.fractionDigits,
         );
 
+        if (result.source == RateSource.liveApi) {
+          _refreshBus?.notify(DataChangeType.exchangeRatesUpdated);
+        }
+
         emit(
           CurrencyConverterSuccess(
             amount: _amount,
@@ -214,8 +246,10 @@ class CurrencyConverterCubit extends Cubit<CurrencyConverterState> {
         emit(CurrencyConverterError(result.failure.userMessage));
       }
     } catch (error) {
-      final failure = ErrorMapper.toFailure(error);
-      emit(CurrencyConverterError(failure.userMessage));
+      if (!isClosed) {
+        final failure = ErrorMapper.toFailure(error);
+        emit(CurrencyConverterError(failure.userMessage));
+      }
     }
   }
 }

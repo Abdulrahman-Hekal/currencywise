@@ -30,11 +30,11 @@ void main() {
       // Switch to Insights tab and toggle between Budgets and Analytics
       await tester.tap(find.text('Insights'));
       await tester.pumpAndSettle();
-      expect(find.text('Budgets Management (Phase 8 — Member 8)'), findsOneWidget);
+      expect(find.text('Add budget'), findsWidgets);
 
       await tester.tap(find.text('Analytics'));
       await tester.pumpAndSettle();
-      expect(find.text('Analytics & Charts (Phase 9 — Member 9)'), findsOneWidget);
+      expect(find.textContaining('No expenses in '), findsOneWidget);
 
       // Switch to Settings tab and verify base currency status
       await tester.tap(find.text('Settings'));

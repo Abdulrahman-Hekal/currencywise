@@ -124,6 +124,7 @@ class _BudgetsView extends StatelessWidget {
           backgroundColor: embedded ? Colors.transparent : null,
           appBar: embedded ? null : AppBar(title: const Text('Budgets')),
           floatingActionButton: FloatingActionButton.extended(
+            heroTag: embedded ? 'insights_budgets_add_fab' : 'budgets_add_fab',
             onPressed: () => _openForm(context),
             icon: const Icon(Icons.add),
             label: const Text('Add budget'),

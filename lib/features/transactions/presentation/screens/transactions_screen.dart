@@ -235,6 +235,7 @@ class _TransactionsViewState extends State<_TransactionsView> {
 
             return FloatingActionButton(
               key: const Key('transactions_add_button'),
+              heroTag: 'transactions_add_expense_fab',
               tooltip: 'Add expense',
               onPressed: () => unawaited(_openAddExpense()),
               child: const Icon(Icons.add_rounded),
